@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>PMP Trainer — 2026 Exam Edition</title>
+<link rel="stylesheet" href="assets/css/theme.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#/dashboard">
+      <span class="brand-mark">P</span>
+      <span class="brand-text"><strong>PMP Trainer</strong><small>2026 Exam Edition</small></span>
+    </a>
+    <nav class="nav" id="nav"></nav>
+    <div class="sidebar-foot">
+      <div class="streak-mini" id="streakMini"></div>
+      <button class="btn ghost sm full" data-action="toggle-theme" id="themeBtn">Switch theme</button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" data-action="close-menu"></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" data-action="open-menu" aria-label="Menu">☰</button>
+      <div class="crumb" id="crumb">Dashboard</div>
+      <div class="top-actions">
+        <button class="icon-btn" data-action="open-search" title="Search (Ctrl+K)" aria-label="Search">⌕</button>
+        <div class="pill" id="readinessPill">Readiness —</div>
+      </div>
+    </header>
+    <main id="view" class="view" tabindex="-1"></main>
+    <footer class="app-foot">
+      <span>PMP Trainer · built for the July 2026 Exam Content Outline</span>
+      <span>Practice tool — not affiliated with or endorsed by PMI.</span>
+    </footer>
+  </div>
+</div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="modalRoot"></div>
+
+<!-- Data -->
+<script src="data/helpers.js"></script>
+<script src="data/meta.js"></script>
+<script src="data/reference.js"></script>
+<script src="data/lessons-start.js"></script>
+<script src="data/lessons-people.js"></script>
+<script src="data/lessons-process.js"></script>
+<script src="data/lessons-business.js"></script>
+<script src="data/lessons-cross.js"></script>
+<script src="data/questions-people-1.js"></script>
+<script src="data/questions-people-2.js"></script>
+<script src="data/questions-process-1.js"></script>
+<script src="data/questions-process-2.js"></script>
+<script src="data/questions-business-1.js"></script>
+<script src="data/questions-business-2.js"></script>
+<script src="data/questions-mixed.js"></script>
+<script src="data/questions-extra.js"></script>
+<script src="data/flashcards.js"></script>
+<!-- Engine -->
+<script src="assets/js/util.js"></script>
+<script src="assets/js/store.js"></script>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/question.js"></script>
+<script src="assets/js/srs.js"></script>
+<script src="assets/js/charts.js"></script>
+<script src="assets/js/planner.js"></script>
+<script src="assets/js/quiz.js"></script>
+<script src="assets/js/exam.js"></script>
+<script src="assets/js/views.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>
