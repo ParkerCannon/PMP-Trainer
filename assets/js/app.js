@@ -12,6 +12,7 @@
     ]},
     { label: "Track", items: [
       ["progress", "Progress", "chart"],
+      ["history", "History", "clock"],
       ["planner", "Study planner", "calendar"]
     ]},
     { label: "Library", items: [
@@ -25,6 +26,8 @@
     learnFilter: "all",
     learnQuery: "",
     glossQuery: "",
+    historyRange: "all",
+    historyDomain: "",
     fc: null,
     calcExpr: "",
     _confirm: null,
@@ -41,6 +44,17 @@
       const issues = Data.validate();
       if (issues.length) console.warn("PMP Trainer content validation:", issues);
       console.log("PMP Trainer ready · " + Data.lessons.length + " modules · " + Data.questions.length + " questions · " + Data.flashcards.length + " cards");
+
+      const hadLocal = Store.hasProgress();
+      Store.initRemote().then((res) => {
+        this.refreshServerStatus();
+        if (res && res.restored && !hadLocal) {
+          this.applyTheme();
+          this.toast("Restored your saved progress from the disk backup.", "ok");
+          this.render();
+          this.refreshChrome();
+        }
+      });
     },
 
     renderNav: function () {
@@ -80,7 +94,7 @@
         const labels = {
           dashboard: "Dashboard", learn: "Learn", practice: Quiz.active ? "Practice session" : "Practice",
           flashcards: this.fc ? "Flashcards · review" : "Flashcards", exams: Exam.active ? "Mock exam" : "Mock exams",
-          progress: "Progress", planner: "Study planner", settings: "Settings"
+          progress: "Progress", history: "History", planner: "Study planner", settings: "Settings"
         };
         crumb = labels[route.name] || route.name;
       } else {
@@ -111,6 +125,21 @@
       const mini = document.getElementById("streakMini");
       if (mini) {
         mini.innerHTML = '<span style="color:var(--warn)">' + U.icon("flame", 17) + "</span><span><b>" + s.streak + "</b> day streak</span>";
+      }
+      this.refreshServerStatus();
+    },
+
+    refreshServerStatus: function () {
+      const el = document.getElementById("serverStatus");
+      if (!el) return;
+      if (Store.remote.enabled) {
+        el.innerHTML = '<span class="dot ok"></span><span>Local save on' + (Store.remote.commit ? " · " + U.esc(Store.remote.commit) : "") + "</span>";
+        el.title = "Progress is saved in this browser and mirrored to a disk backup. Updates are available.";
+        el.classList.add("on");
+      } else {
+        el.innerHTML = '<span class="dot"></span><span>Browser-only save</span>';
+        el.title = "Start PMP Trainer with the launcher to enable the disk backup and updater.";
+        el.classList.remove("on");
       }
     },
 
@@ -179,6 +208,13 @@
         case "export": this.exportBackup(); break;
         case "import": { const f = document.getElementById("importFile"); if (f) f.click(); break; }
         case "reset": this.resetAll(); break;
+        case "check-update": this.checkUpdate(); break;
+        case "save-disk": this.saveDiskBackup(); break;
+        case "restore-disk": this.restoreDiskBackup(); break;
+        case "reload-app": location.reload(); break;
+        case "history-range": this.historyRange = el.getAttribute("data-v"); this.render(); break;
+        case "history-domain": this.historyDomain = el.getAttribute("data-v"); this.render(); break;
+        case "history-retry": this.retryFromHistory(el.getAttribute("data-ids")); break;
         case "learn-filter":
           this.learnFilter = el.getAttribute("data-d");
           this.render();
@@ -604,10 +640,81 @@
       reader.readAsText(file);
     },
 
+    /* ---------- local server: updates + disk backup ---------- */
+    checkUpdate: function () {
+      if (!Store.remote.enabled) {
+        this.toast("Updates need the local launcher. Open Start PMP Trainer, then try again.", "bad");
+        return;
+      }
+      const btn = document.getElementById("updateBtn");
+      const old = btn ? btn.textContent : "";
+      if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+      fetch("api/update", { method: "POST", headers: { "X-PMP-Trainer": "1" } })
+        .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }).catch(function () { return { ok: r.ok, body: null }; }); })
+        .then((result) => {
+          if (!result.ok || !result.body || result.body.ok === false) {
+            this.toast((result.body && result.body.message) || "Update check failed.", "bad");
+            return;
+          }
+          if (result.body.updated) {
+            this.confirm({
+              title: "Update installed",
+              body: "PMP Trainer was updated to " + (result.body.to || result.body.commit || "the latest version") + ". Reload now to use the new version.",
+              yes: "Reload now",
+              onYes: function () { location.reload(); }
+            });
+          } else {
+            this.toast(result.body.message || "You're up to date.", "ok");
+          }
+        })
+        .catch(function () { this.toast("Could not reach the update service. Is the launcher running?", "bad"); }.bind(this))
+        .then(() => { if (btn) { btn.disabled = false; btn.textContent = old || "Check for updates"; } });
+    },
+
+    saveDiskBackup: function () {
+      Store.saveToDiskNow().then((r) => {
+        if (r.ok) {
+          const at = r.savedAt ? new Date(r.savedAt).toLocaleTimeString() : "";
+          this.toast("Saved to disk" + (at ? " at " + at : "") + ".", "ok");
+        } else {
+          this.toast(r.message || "Could not save to disk.", "bad");
+        }
+      });
+    },
+
+    restoreDiskBackup: function () {
+      if (!Store.remote.enabled) { this.toast("Restore needs the local launcher. Open Start PMP Trainer.", "bad"); return; }
+      this.confirm({
+        title: "Restore from disk backup?",
+        body: "This replaces the progress in this browser with the newest disk backup. Export a backup first if you are unsure.",
+        yes: "Restore",
+        danger: true,
+        onYes: () => {
+          Store.restoreFromDisk().then((r) => {
+            if (!r.ok) { this.toast(r.message || "Could not restore.", "bad"); return; }
+            this.applyTheme();
+            this.render();
+            this.refreshChrome();
+            this.toast("Restored from the disk backup.", "ok");
+          });
+        }
+      });
+    },
+
+    retryFromHistory: function (idsCsv) {
+      const ids = String(idsCsv || "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (!ids.length) { this.toast("No missed questions are stored for that session."); return; }
+      const qs = ids.map((id) => Data.questionById[id]).filter(Boolean);
+      if (!qs.length) { this.toast("Those questions are no longer available.", "bad"); return; }
+      Quiz.startWith(qs, { scope: "review", count: qs.length });
+      if (this.parse().name !== "practice") location.hash = "#/practice";
+      else this.render();
+    },
+
     resetAll: function () {
       this.confirm({
         title: "Reset all progress?",
-        body: "This removes lessons read, notes, flashcards, question history, sessions and mock results on this device. It cannot be undone.",
+        body: "This removes lessons read, notes, flashcards, question history, sessions and mock results in this browser, and it overwrites the disk backup. It cannot be undone.",
         yes: "Reset everything",
         danger: true,
         onYes: () => {

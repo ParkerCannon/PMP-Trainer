@@ -334,9 +334,9 @@
 
     const recent = Store.state.sessions.slice(0, 6);
     if (recent.length) {
-      h += '<div class="card mt-3"><div class="card-head"><h3>Recent sessions</h3></div><div class="table-wrap"><table class="tbl"><thead><tr><th>When</th><th>Scope</th><th>Questions</th><th>Score</th><th>Time</th></tr></thead><tbody>';
+      h += '<div class="card mt-3"><div class="card-head"><h3>Recent sessions</h3><a class="sm" href="#/history">View all history</a></div><div class="table-wrap"><table class="tbl"><thead><tr><th>When</th><th>Scope</th><th>Questions</th><th>Score</th><th>Time</th></tr></thead><tbody>';
       recent.forEach((x) => {
-        h += "<tr><td>" + when(x.at) + "</td><td>" + U.esc(x.scope || "practice") + "</td><td class=\"num-cell\">" + x.total + "</td><td><b style=\"color:" + (x.pct >= 70 ? "var(--ok)" : x.pct >= 50 ? "var(--warn)" : "var(--danger)") + '">' + x.pct + '%</b></td><td class="dim">' + U.clock(x.seconds || 0) + "</td></tr>";
+        h += "<tr><td>" + when(x.at) + "</td><td>" + U.esc(x.scopeLabel || x.scope || "practice") + "</td><td class=\"num-cell\">" + x.total + "</td><td><b style=\"color:" + (x.pct >= 70 ? "var(--ok)" : x.pct >= 50 ? "var(--warn)" : "var(--danger)") + '">' + x.pct + '%</b></td><td class="dim">' + U.clock(x.seconds || 0) + "</td></tr>";
       });
       h += "</tbody></table></div></div>";
     }
@@ -436,6 +436,87 @@
 
     h += '<div class="grid g2"><div class="card"><h3>Before you start</h3><ul class="sm muted"><li>This is a <b>practice</b> simulation. PMI does not publish a passing score; aim for 75%+ on full mocks.</li><li>Plan <b>two full mocks</b>: one around the midpoint and one in your final two weeks. Each draws a different form.</li><li>Ten questions are ungraded pretest items, mixed in randomly, exactly like the real exam.</li><li>The timer pauses during the two 10-minute breaks in this trainer.</li><li>Answers and rationales are revealed only after you submit.</li><li>Closing the browser mid-exam ends the attempt; progress is not saved.</li></ul></div>';
     h += '<div class="card"><h3>Scoring & readiness</h3><p class="sm muted">Your result is scored on 170 items and broken down by domain and task. A completed full mock is the strongest input into your readiness score. Every answer also updates your task accuracy and missed-question bank.</p><div class="row"><span class="chip">33% People</span><span class="chip">41% Process</span><span class="chip">26% Business</span></div></div></div>';
+    return h;
+  };
+
+  /* ============================= HISTORY ============================= */
+  Views.history = function () {
+    const all = (Store.state.sessions || []).slice();
+    const range = App.historyRange || "all";
+    const dom = App.historyDomain || "";
+    const cutoff = range === "all" ? 0 : Date.now() - Number(range) * 86400000;
+    const list = all.filter((x) => {
+      const t = x.at ? new Date(x.at).getTime() : 0;
+      if (cutoff && t < cutoff) return false;
+      if (dom) {
+        const cfg = x.config || {};
+        const hitDomain = cfg.domain === dom || (x.results || []).some((r) => r.domain === dom);
+        if (!hitDomain) return false;
+      }
+      return true;
+    });
+
+    let h = pageHead("History", "Practice history", "Every finished practice run is saved here with its score, timing and missed questions, so you can review and repair.",
+      '<a class="btn ghost" href="#/practice">Start practice</a>');
+
+    const totalQ = all.reduce((s, x) => s + (x.total || 0), 0);
+    const totalCorrect = all.reduce((s, x) => s + (x.correct || 0), 0);
+    const avg = totalQ ? Math.round((totalCorrect / totalQ) * 100) : 0;
+    const best = all.length ? Math.max.apply(null, all.map((x) => x.pct || 0)) : null;
+    const minutes = Math.round(all.reduce((s, x) => s + (x.seconds || 0), 0) / 60);
+
+    h += '<div class="grid g4 mb-3">';
+    h += '<div class="card"><div class="stat"><span class="n">' + all.length + '</span><span class="l">Practice sessions</span></div></div>';
+    h += '<div class="card"><div class="stat"><span class="n">' + totalQ + '</span><span class="l">Questions answered</span></div></div>';
+    h += '<div class="card"><div class="stat"><span class="n">' + avg + '%</span><span class="l">Average score</span></div></div>';
+    h += '<div class="card"><div class="stat"><span class="n">' + (best == null ? "—" : best + "%") + '</span><span class="l">Best session</span></div><div class="help mt-1">' + minutes + " min practised</div></div>";
+    h += "</div>";
+
+    h += '<div class="row mb-2">';
+    [["all", "All time"], ["7", "Last 7 days"], ["30", "Last 30 days"]].forEach((r) => {
+      h += '<button class="chip click ' + (range === r[0] ? "active" : "") + '" data-action="history-range" data-v="' + r[0] + '">' + r[1] + "</button>";
+    });
+    h += '<span style="width:10px"></span>';
+    [["", "All domains"], ["people", "People"], ["process", "Process"], ["business", "Business"]].forEach((d) => {
+      h += '<button class="chip click ' + (dom === d[0] ? "active" : "") + '" data-action="history-domain" data-v="' + d[0] + '">' + d[1] + "</button>";
+    });
+    h += "</div>";
+
+    if (!all.length) {
+      h += emptyBox("◷", "No practice sessions yet", "Finish a practice set and it will show up here with its score, timing and missed questions.",
+        '<a class="btn primary mt-2" href="#/practice">Start your first set</a>');
+      return h;
+    }
+
+    if (!list.length) {
+      h += emptyBox("⌕", "Nothing in this range", "Try a wider date range or a different domain.");
+      return h;
+    }
+
+    h += '<div class="card"><div class="card-head"><h3>' + list.length + " session" + (list.length === 1 ? "" : "s") + '</h3><span class="tiny dim">Saved locally' + (Store.remote.enabled ? " and to disk" : "") + "</span></div>";
+    h += '<div class="table-wrap"><table class="tbl"><thead><tr><th>When</th><th>Scope</th><th>Questions</th><th>Score</th><th>Time</th><th></th></tr></thead><tbody>';
+    list.forEach((x) => {
+      const pct = x.pct || 0;
+      const color = pct >= 70 ? "var(--ok)" : pct >= 50 ? "var(--warn)" : "var(--danger)";
+      const missed = (x.missedIds && x.missedIds.length) || (x.results ? x.results.filter((r) => !r.ok).length : 0);
+      const scope = x.scopeLabel || x.scope || "practice";
+      h += "<tr><td>" + when(x.at) + "</td><td>" + U.esc(scope) + "</td><td class=\"num-cell\">" + (x.total || 0) + (x.answered != null && x.answered < x.total ? ' <span class="tiny dim">(' + x.answered + " answered)</span>" : "") + "</td><td><b style=\"color:" + color + '">' + pct + "%</b></td><td class=\"dim\">" + U.clock(x.seconds || 0) + "</td><td class=\"right\">";
+      if (missed && x.missedIds && x.missedIds.length) h += '<button class="btn sm ghost" data-action="history-retry" data-ids="' + U.esc(x.missedIds.join(",")) + '">Retry ' + missed + " missed</button>";
+      else if (missed) h += '<span class="tiny dim">' + missed + " missed</span>";
+      else h += '<span class="tiny dim">Clean</span>';
+      h += "</td></tr>";
+    });
+    h += "</tbody></table></div></div>";
+
+    if ((Store.state.exams || []).length) {
+      h += '<div class="card mt-3"><div class="card-head"><h3>Mock exams</h3><a class="sm" href="#/exams">Open mocks</a></div>';
+      h += '<div class="table-wrap"><table class="tbl"><thead><tr><th>When</th><th>Type</th><th>Score</th><th>Correct</th><th>Time</th></tr></thead><tbody>';
+      Store.state.exams.forEach((e) => {
+        h += "<tr><td>" + when(e.at) + "</td><td>" + U.esc(e.label || e.kind) + "</td><td><b>" + (e.pct || 0) + '%</b></td><td class="num-cell">' + (e.correct || 0) + "/" + (e.total || 0) + '</td><td class="dim">' + U.clock(e.seconds || 0) + "</td></tr>";
+      });
+      h += "</tbody></table></div></div>";
+    }
+
     return h;
   };
 
@@ -648,10 +729,28 @@
     h += '<label class="field">New flashcards per day<input type="number" name="dailyNewCards" min="0" max="60" value="' + (p.dailyNewCards || 15) + '"></label>';
     h += '<label class="field">Theme<select name="theme"><option value="dark"' + (p.theme === "dark" ? " selected" : "") + '>Dark</option><option value="light"' + (p.theme === "light" ? " selected" : "") + '>Light</option></select></label>';
     h += '<button class="btn primary" type="submit">Save settings</button></div></form>';
-    h += '<div class="card"><h3>Backup & restore</h3><p class="sm muted">Progress lives in this browser’s local storage. Clearing site data removes it. Export a JSON backup before changing browsers or machines.</p>';
+    h += '<div class="card"><h3>Backup &amp; restore</h3><p class="sm muted">Progress is saved in this browser and, when you use the launcher, mirrored to a JSON file on this PC. Export a backup before changing machines, or to keep a second copy.</p>';
     h += '<div class="row"><button class="btn" data-action="export">' + U.icon("download", 16) + ' Export backup</button><button class="btn ghost" data-action="import">' + U.icon("upload", 16) + ' Import backup</button><input type="file" id="importFile" accept=".json,application/json" class="hide"></div>';
     h += '<div class="divider"></div><h3 style="color:var(--danger)">Reset everything</h3><p class="help">Deletes all lessons, answers, cards and mock results on this device. Export first.</p><button class="btn danger" data-action="reset">Reset progress</button></div>';
     h += "</div>";
+
+    const remote = Store.remote;
+    h += '<div class="card mt-3"><div class="card-head"><h3>Local save &amp; updates</h3>' + (remote.enabled ? '<span class="chip">Connected</span>' : '<span class="chip">Launcher not running</span>') + "</div>";
+    h += '<p class="sm muted">' + (remote.enabled
+      ? "Progress saves in this browser and is mirrored to a JSON file on this PC. The Update button pulls new versions from GitHub."
+      : "You opened the app without the launcher, so progress is stored in this browser only. Start <b>Start PMP Trainer</b> to enable the disk backup and the Update button.") + "</p>";
+    h += '<div class="table-wrap mb-2"><table class="tbl"><tbody>';
+    h += "<tr><td>Save location</td><td>" + (remote.enabled ? "Browser + disk backup" : "Browser storage only") + "</td></tr>";
+    if (remote.enabled) {
+      h += "<tr><td>Version</td><td>" + U.esc(Data.meta.version) + " · " + U.esc(remote.commit || "commit unknown") + "</td></tr>";
+      h += "<tr><td>Last disk save</td><td>" + (remote.savedAt ? when(remote.savedAt) : "No backup written yet") + "</td></tr>";
+    }
+    h += "</tbody></table></div>";
+    h += '<div class="row">';
+    h += '<button class="btn primary" data-action="check-update" id="settingsUpdateBtn">' + U.icon("refresh", 16) + ' Check for updates</button>';
+    h += '<button class="btn ghost" data-action="save-disk"' + (remote.enabled ? "" : " disabled") + ">Save to disk now</button>";
+    h += '<button class="btn ghost" data-action="restore-disk"' + (remote.enabled ? "" : " disabled") + ">Restore disk backup</button>";
+    h += "</div></div>";
 
     h += '<div class="grid g2 mt-3"><div class="card"><h3>Content health</h3><div class="row mb-2"><span class="chip">' + Data.lessons.length + ' modules</span><span class="chip">' + Data.questions.length + ' questions</span><span class="chip">' + Data.flashcards.length + ' cards</span><span class="chip">' + (window.PMP_GLOSSARY || []).length + " glossary terms</span></div>";
     h += '<div class="table-wrap"><table class="tbl"><thead><tr><th>Domain</th><th>Modules</th><th>Questions</th><th>Cards</th></tr></thead><tbody>';

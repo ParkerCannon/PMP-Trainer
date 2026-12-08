@@ -89,12 +89,12 @@
       return U.sample(pool, count);
     },
 
-    start: function (config) {
-      const questions = this.choose(config);
-      if (!questions.length) return null;
+    startWith: function (questions, config) {
+      if (!questions || !questions.length) return null;
+      const cfg = Object.assign({ scope: "all", count: questions.length }, config || {});
       this.active = {
-        config: config,
-        questions: questions,
+        config: cfg,
+        questions: questions.slice(),
         i: 0,
         answers: {},
         revealed: {},
@@ -103,8 +103,12 @@
         saved: false,
         elapsed: 0
       };
-      questions.forEach((q) => { if (q.type === "match") this.active.answers[q.id] = []; });
+      this.active.questions.forEach((q) => { if (q.type === "match") this.active.answers[q.id] = []; });
       return this.active;
+    },
+
+    start: function (config) {
+      return this.startWith(this.choose(config), config);
     },
 
     stop: function () {
@@ -193,14 +197,37 @@
             if (ok) byTask[q.task].correct++;
           }
         });
+        const results = a.questions.map((q) => {
+          const rev = a.revealed[q.id];
+          return { id: q.id, ok: !!(rev && rev.correct), skipped: !!(rev && rev.skipped), domain: q.domain, task: q.task || null };
+        });
+        const answered = results.filter((r) => { const rev = a.revealed[r.id]; return !!(rev && !rev.skipped); }).length;
+        let scopeLabel = "All domains";
+        if (a.config.task) {
+          const t = Data.task(a.config.task);
+          scopeLabel = t ? t.id + " · " + t.title : a.config.task;
+        } else if (a.config.domain) {
+          const d = Data.domain(a.config.domain);
+          scopeLabel = d ? d.name : a.config.domain;
+        } else if (a.config.scope === "missed") {
+          scopeLabel = "Missed questions";
+        } else if (a.config.scope === "weak") {
+          scopeLabel = "Weak areas";
+        } else if (a.config.scope === "review") {
+          scopeLabel = "Review";
+        }
         Store.recordSession({
           type: "practice",
           scope: a.config.scope || "all",
+          scopeLabel: scopeLabel,
           total: a.questions.length,
+          answered: answered,
           correct: correct,
           pct: Math.round((correct / a.questions.length) * 100),
           byDomain: byDomain,
           byTask: byTask,
+          results: results,
+          missedIds: results.filter((r) => !r.ok).map((r) => r.id),
           seconds: a.elapsed,
           config: { domain: a.config.domain || null, task: a.config.task || null, approach: a.config.approach || null }
         });

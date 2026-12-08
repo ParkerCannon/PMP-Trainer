@@ -1,18 +1,15 @@
 @echo off
 setlocal
 title PMP Trainer
-set "APPDIR=%~dp0"
-set "APP=%APPDIR%index.html"
+set "ROOT=%~dp0"
+set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS%" set "PS=powershell"
 
-rem Prefer Edge in app mode (clean, windowed, offline).
-set "EDGE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
-if not exist "%EDGE%" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\pmp-server.ps1" -RepoRoot "%ROOT%"
 
-if exist "%EDGE%" (
-  start "" "%EDGE%" --app="file:///%APP:\=/%"
-) else (
-  rem Fall back to the default browser.
-  start "" "%APP%"
+if errorlevel 1 (
+  echo.
+  echo PMP Trainer closed with an error. Press any key to exit.
+  pause >nul
 )
-
 exit /b 0

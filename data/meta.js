@@ -1,7 +1,7 @@
 /* Official 2026 ECO structure (PMI, July 2026) + PMBOK 8th edition reference frame. */
 window.PMP_META = {
-  version: "1.0.0",
-  build: "2026.12",
+  version: "1.1.0",
+  build: "2026.12.07",
   exam: {
     name: "PMP Certification Exam",
     eco: "July 2026 Exam Content Outline",

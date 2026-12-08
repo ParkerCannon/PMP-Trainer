@@ -1,6 +1,6 @@
 # PMP Trainer — 2026 Exam Edition
 
-A complete, self-contained PMP study program that runs entirely on your computer. No install, no account, no internet connection, and no data leaves your machine.
+A complete, self-contained PMP study program that runs on your computer. No account, no subscription, and no study data leaves your machine.
 
 Built around the PMI **PMP Certification Exam Content Outline (July 2026)** and the **PMBOK Guide 8th edition** framework.
 
@@ -14,9 +14,18 @@ Built around the PMI **PMP Certification Exam Content Outline (July 2026)** and 
 
 Double-click **`Start PMP Trainer.cmd`**.
 
-It opens the app in Microsoft Edge's app window. If Edge is not installed, it opens in your default browser. You can also double-click `index.html` directly.
+The launcher:
 
-Everything runs from local files. No server is required.
+1. Checks for Windows PowerShell (built in) and Microsoft Edge.
+2. Checks for Git. If Git is missing, it offers to install it with `winget` — Git is only needed for the in-app updater.
+3. Starts a small local web server at `http://127.0.0.1:8123/`.
+4. Opens the app in a clean Edge app window.
+
+Keep the launcher window open while you study, and close it when you are done. The app itself still works offline.
+
+> **Why a local server?** Browsers treat `file://` pages differently and can lose or isolate `localStorage`. Serving from `127.0.0.1` keeps your progress reliable and lets the app save a disk backup.
+
+You can still open `index.html` directly in a browser. The app runs, but the disk backup and Update button are disabled until you use the launcher.
 
 ---
 
@@ -28,10 +37,11 @@ Everything runs from local files. No server is required.
 | **520 original questions** | Scenario-based, with detailed explanations and lesson references |
 | **300 flashcards** | Spaced repetition (SM-2 style) across People, Process and Business |
 | **Mock exams** | Full 180-question / 240-minute exam with a fresh form each attempt, half mock, and 30-question quick mock |
+| **History** | Every finished practice run: date, scope, score, time, and a one-click retry of missed questions |
 | **Progress analytics** | Readiness score, domain and task accuracy, weak areas, streaks |
 | **Study planner** | 10-week default plan, adjustable to your exam date and weekly hours |
 | **Reference library** | 220 glossary terms and 35 formulas/calculators |
-| **Backup** | JSON export and import of all progress |
+| **Backup** | Automatic disk backup, plus manual JSON export and import |
 
 ### Exam facts reflected in the app
 
@@ -50,8 +60,8 @@ Everything runs from local files. No server is required.
 3. After each lesson, use **Practice** on that task.
 4. Review **Flashcards** daily. The app schedules cards with spaced repetition.
 5. Take the **Quick mock** early to calibrate, the **Half mock** mid-way, and the **Full mock** when the readiness score is high.
-6. Use **Progress** to find weak tasks and retake them.
-7. Export a backup from **Settings** before changing browsers or machines.
+6. Use **History** to review past practice runs and retry the questions you missed.
+7. Use **Progress** to find weak tasks and retake them.
 
 ### Suggested readiness targets
 
@@ -61,6 +71,37 @@ Everything runs from local files. No server is required.
 - Mature flashcards: 60%+ of the deck
 
 The dashboard's readiness score weights lesson coverage 20%, confidence-weighted accuracy 40%, best full mock 25%, and mature cards 15%.
+
+---
+
+## Updating
+
+When the app is running through the launcher, click **Check for updates** in the sidebar, or open **Settings → Local save & updates**.
+
+- The launcher's local server runs `git fetch` and `git pull --ff-only` against this GitHub repository.
+- If a new version is found, the app offers to reload.
+- If you are offline, the check fails cleanly and your app keeps working.
+- Changes are only pulled when you click the button; nothing updates in the background.
+
+If you opened the app without the launcher, the Update button explains that the launcher is required.
+
+---
+
+## Your data
+
+The app saves progress in two places when it runs through the launcher:
+
+1. **This browser** — `localStorage` key `pmptrainer.state.v1`.
+2. **This PC** — `%LOCALAPPDATA%\PMP Trainer\progress.json`, with a rotating `progress.bak.json`.
+
+The disk copy is what lets you recover after clearing browser data, switching browsers, or reinstalling Edge. It also appears automatically the next time you start with an empty browser.
+
+- **History** lists every finished practice session and mock, with scores and missed-question retry.
+- **Settings → Save to disk now** writes the current state immediately.
+- **Settings → Restore disk backup** replaces browser progress with the disk copy.
+- **Settings → Export / Import backup** moves progress manually as a JSON file.
+
+No analytics, accounts, telemetry or third-party resources are used. The only network request is the optional `git fetch/pull` when you press Update.
 
 ---
 
@@ -78,26 +119,15 @@ The dashboard's readiness score weights lesson coverage 20%, confidence-weighted
 
 ---
 
-## Your data
-
-Progress is stored in this browser's `localStorage` under the key `pmptrainer.state.v1`.
-
-- It is per-browser and per-profile.
-- Clearing site data or using private browsing removes it.
-- Use **Settings → Export backup** to save a JSON file, and **Import backup** to restore it on another browser or computer.
-
-No analytics, accounts, network calls or external resources are used.
-
----
-
 ## Files
 
 ```
-index.html                 App entry point
-Start PMP Trainer.cmd      Launcher
-assets/css/theme.css       Theme and layout
-assets/js/                 Application engine
-data/                      Lessons, questions, flashcards, reference, ECO metadata
+index.html                  App entry point
+Start PMP Trainer.cmd       Launcher (dependency check + local server)
+tools/pmp-server.ps1        Local server, disk backup, and updater API
+assets/css/theme.css        Theme and layout
+assets/js/                  Application engine
+data/                       Lessons, questions, flashcards, reference, ECO metadata
 ```
 
 ---

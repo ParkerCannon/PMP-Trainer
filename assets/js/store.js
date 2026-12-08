@@ -34,6 +34,36 @@
   const Store = {
     state: fresh(),
     _saveTimer: null,
+    _pushTimer: null,
+    remote: {
+      enabled: false,
+      commit: null,
+      branch: null,
+      version: null,
+      savedAt: null,
+      lastError: null
+    },
+
+    normalizeState: function () {
+      this.state.sessions = Array.isArray(this.state.sessions) ? this.state.sessions : [];
+      this.state.exams = Array.isArray(this.state.exams) ? this.state.exams : [];
+      this.state.studyDays = Array.isArray(this.state.studyDays) ? this.state.studyDays : [];
+      this.state.activity = this.state.activity || {};
+      this.state.lessons = this.state.lessons || {};
+      this.state.cards = this.state.cards || {};
+      this.state.questions = this.state.questions || {};
+      return this.state;
+    },
+
+    hasProgress: function () {
+      return (
+        Object.keys(this.state.lessons || {}).length > 0 ||
+        Object.keys(this.state.questions || {}).length > 0 ||
+        Object.keys(this.state.cards || {}).length > 0 ||
+        (this.state.sessions || []).length > 0 ||
+        (this.state.exams || []).length > 0
+      );
+    },
 
     load: function () {
       let raw = null;
@@ -47,22 +77,120 @@
           this.state = fresh();
         }
       }
-      this.state.sessions = Array.isArray(this.state.sessions) ? this.state.sessions : [];
-      this.state.exams = Array.isArray(this.state.exams) ? this.state.exams : [];
-      this.state.studyDays = Array.isArray(this.state.studyDays) ? this.state.studyDays : [];
-      this.state.activity = this.state.activity || {};
-      return this.state;
+      return this.normalizeState();
     },
 
-    save: function () {
+    saveLocalOnly: function () {
       try {
         localStorage.setItem(KEY, JSON.stringify(this.state));
         return true;
       } catch (e) {
         console.warn("Could not save progress.", e);
-        if (window.App && App.toast) App.toast("Could not save progress. Export a backup from Settings.", "bad");
         return false;
       }
+    },
+
+    save: function () {
+      const ok = this.saveLocalOnly();
+      if (!ok && window.App && App.toast) App.toast("Could not save progress. Export a backup from Settings.", "bad");
+      if (this.remote.enabled) this.pushProgressSoon();
+      return ok;
+    },
+
+    /* ---------- local server: disk backup + updater ---------- */
+    initRemote: function () {
+      const self = this;
+      if (typeof location === "undefined" || location.protocol === "file:") {
+        return Promise.resolve({ available: false, restored: false });
+      }
+      return fetch("api/ping", { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (info) {
+          if (!info || !info.ok) return { available: false, restored: false };
+          self.remote.enabled = true;
+          self.remote.commit = info.commit || null;
+          self.remote.branch = info.branch || null;
+          self.remote.version = info.version || null;
+          return fetch("api/progress", { cache: "no-store" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (saved) {
+              let restored = false;
+              if (saved && saved.exists && saved.state) {
+                self.remote.savedAt = saved.savedAt || null;
+                if (!self.hasProgress()) {
+                  self.state = merge(fresh(), saved.state);
+                  self.normalizeState();
+                  self.saveLocalOnly();
+                  restored = true;
+                } else {
+                  // Browser progress wins, but mirror it to disk so the file is current.
+                  self.pushProgressNow();
+                }
+              } else if (self.hasProgress()) {
+                self.pushProgressNow();
+              }
+              return { available: true, restored: restored };
+            });
+        })
+        .catch(function () {
+          self.remote.enabled = false;
+          return { available: false, restored: false };
+        });
+    },
+
+    pushProgressSoon: function () {
+      clearTimeout(this._pushTimer);
+      const self = this;
+      this._pushTimer = setTimeout(function () { self.pushProgressNow(); }, 900);
+    },
+
+    pushProgressNow: function () {
+      const self = this;
+      if (!this.remote.enabled) return Promise.resolve(false);
+      const payload = JSON.stringify({ app: "PMP Trainer", version: this.state.version, state: this.state });
+      return fetch("api/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-PMP-Trainer": "1" },
+        body: payload
+      })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)); })
+        .then(function (res) {
+          if (res && res.savedAt) self.remote.savedAt = res.savedAt;
+          self.remote.lastError = null;
+          return true;
+        })
+        .catch(function (e) {
+          self.remote.lastError = e && e.message ? e.message : "save failed";
+          return false;
+        });
+    },
+
+    saveToDiskNow: function () {
+      const self = this;
+      if (!this.remote.enabled) return Promise.resolve({ ok: false, message: "The local server is not running. Start PMP Trainer with the launcher." });
+      return this.pushProgressNow().then(function (ok) {
+        return ok
+          ? { ok: true, savedAt: self.remote.savedAt }
+          : { ok: false, message: "Could not write the disk backup. " + (self.remote.lastError || "") };
+      });
+    },
+
+    restoreFromDisk: function () {
+      const self = this;
+      if (!this.remote.enabled) return Promise.resolve({ ok: false, message: "The local server is not running. Start PMP Trainer with the launcher." });
+      return fetch("api/progress", { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)); })
+        .then(function (res) {
+          if (!res || !res.exists || !res.state) return { ok: false, message: "No disk backup was found yet. Finish a practice session first." };
+          self.state = merge(fresh(), res.state);
+          self.normalizeState();
+          self.saveLocalOnly();
+          self.remote.savedAt = res.savedAt || null;
+          return { ok: true, savedAt: res.savedAt || null };
+        })
+        .catch(function (e) {
+          return { ok: false, message: e && e.message ? e.message : "Could not read the disk backup." };
+        });
     },
 
     saveSoon: function () {
@@ -317,10 +445,7 @@
         throw new Error("That does not look like a PMP Trainer backup.");
       }
       this.state = merge(fresh(), incoming);
-      this.state.sessions = Array.isArray(this.state.sessions) ? this.state.sessions : [];
-      this.state.exams = Array.isArray(this.state.exams) ? this.state.exams : [];
-      this.state.studyDays = Array.isArray(this.state.studyDays) ? this.state.studyDays : [];
-      this.state.activity = this.state.activity || {};
+      this.normalizeState();
       this.save();
       return true;
     }
