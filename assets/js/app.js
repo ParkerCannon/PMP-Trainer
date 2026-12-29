@@ -32,6 +32,7 @@
     calcExpr: "",
     _confirm: null,
     _noteTimer: null,
+    _updating: false,
 
     init: function () {
       Data.init();
@@ -53,6 +54,9 @@
           this.toast("Restored your saved progress from the disk backup.", "ok");
           this.render();
           this.refreshChrome();
+        } else {
+          const route = this.parse().name;
+          if (route === "settings" || route === "history") this.render();
         }
       });
     },
@@ -642,62 +646,79 @@
 
     /* ---------- local server: updates + disk backup ---------- */
     checkUpdate: function () {
-      if (!Store.remote.enabled) {
-        this.toast("Updates need the local launcher. Open Start PMP Trainer, then try again.", "bad");
-        return;
-      }
-      const btn = document.getElementById("updateBtn");
-      const old = btn ? btn.textContent : "";
-      if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
-      fetch("api/update", { method: "POST", headers: { "X-PMP-Trainer": "1" } })
-        .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }).catch(function () { return { ok: r.ok, body: null }; }); })
-        .then((result) => {
-          if (!result.ok || !result.body || result.body.ok === false) {
-            this.toast((result.body && result.body.message) || "Update check failed.", "bad");
+      if (this._updating) return;
+      this._updating = true;
+      const self = this;
+      const buttons = [document.getElementById("updateBtn"), document.getElementById("settingsUpdateBtn")].filter(Boolean);
+      const saved = buttons.map(function (b) { return { html: b.innerHTML, disabled: b.disabled }; });
+      buttons.forEach(function (b) { b.disabled = true; b.innerHTML = "Checking…"; });
+      const restore = function () {
+        self._updating = false;
+        buttons.forEach(function (b, i) { b.disabled = saved[i].disabled; b.innerHTML = saved[i].html; });
+      };
+      const ready = Store.remote.ready ? Promise.resolve() : Store.initRemote();
+      ready
+        .then(function () {
+          if (!Store.remote.enabled) {
+            self.toast("Updates need the local launcher. Open Start PMP Trainer, then try again.", "bad");
             return;
           }
-          if (result.body.updated) {
-            this.confirm({
-              title: "Update installed",
-              body: "PMP Trainer was updated to " + (result.body.to || result.body.commit || "the latest version") + ". Reload now to use the new version.",
-              yes: "Reload now",
-              onYes: function () { location.reload(); }
-            });
-          } else {
-            this.toast(result.body.message || "You're up to date.", "ok");
-          }
+          return fetch("api/update", { method: "POST", headers: { "X-PMP-Trainer": "1" } })
+            .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }).catch(function () { return { ok: r.ok, body: null }; }); })
+            .then(function (result) {
+              if (!result.ok || !result.body || result.body.ok === false) {
+                self.toast((result.body && result.body.message) || "Update check failed.", "bad");
+                return;
+              }
+              if (result.body.updated) {
+                self.confirm({
+                  title: "Update installed",
+                  body: "PMP Trainer was updated to " + (result.body.to || result.body.commit || "the latest version") + ". Reload now to use the new version.",
+                  yes: "Reload now",
+                  onYes: function () { location.reload(); }
+                });
+              } else {
+                self.toast(result.body.message || "You're up to date.", "ok");
+              }
+            })
+            .catch(function () { self.toast("Could not reach the update service. Is the launcher running?", "bad"); });
         })
-        .catch(function () { this.toast("Could not reach the update service. Is the launcher running?", "bad"); }.bind(this))
-        .then(() => { if (btn) { btn.disabled = false; btn.textContent = old || "Check for updates"; } });
+        .then(restore, restore);
     },
 
     saveDiskBackup: function () {
-      Store.saveToDiskNow().then((r) => {
-        if (r.ok) {
-          const at = r.savedAt ? new Date(r.savedAt).toLocaleTimeString() : "";
-          this.toast("Saved to disk" + (at ? " at " + at : "") + ".", "ok");
-        } else {
-          this.toast(r.message || "Could not save to disk.", "bad");
-        }
-      });
+      const ready = Store.remote.ready ? Promise.resolve() : Store.initRemote();
+      ready
+        .then(function () { return Store.saveToDiskNow(); })
+        .then((r) => {
+          if (r.ok) {
+            const at = r.savedAt ? new Date(r.savedAt).toLocaleTimeString() : "";
+            this.toast("Saved to disk" + (at ? " at " + at : "") + ".", "ok");
+          } else {
+            this.toast(r.message || "Could not save to disk.", "bad");
+          }
+        });
     },
 
     restoreDiskBackup: function () {
-      if (!Store.remote.enabled) { this.toast("Restore needs the local launcher. Open Start PMP Trainer.", "bad"); return; }
-      this.confirm({
-        title: "Restore from disk backup?",
-        body: "This replaces the progress in this browser with the newest disk backup. Export a backup first if you are unsure.",
-        yes: "Restore",
-        danger: true,
-        onYes: () => {
-          Store.restoreFromDisk().then((r) => {
-            if (!r.ok) { this.toast(r.message || "Could not restore.", "bad"); return; }
-            this.applyTheme();
-            this.render();
-            this.refreshChrome();
-            this.toast("Restored from the disk backup.", "ok");
-          });
-        }
+      const ready = Store.remote.ready ? Promise.resolve() : Store.initRemote();
+      ready.then(() => {
+        if (!Store.remote.enabled) { this.toast("Restore needs the local launcher. Open Start PMP Trainer.", "bad"); return; }
+        this.confirm({
+          title: "Restore from disk backup?",
+          body: "This replaces the progress in this browser with the newest disk backup. Export a backup first if you are unsure.",
+          yes: "Restore",
+          danger: true,
+          onYes: () => {
+            Store.restoreFromDisk().then((r) => {
+              if (!r.ok) { this.toast(r.message || "Could not restore.", "bad"); return; }
+              this.applyTheme();
+              this.render();
+              this.refreshChrome();
+              this.toast("Restored from the disk backup.", "ok");
+            });
+          }
+        });
       });
     },
 

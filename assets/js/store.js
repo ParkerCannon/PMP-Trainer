@@ -1,4 +1,4 @@
-/* global window, localStorage, U */
+/* global window, document, localStorage, U */
 (function () {
   "use strict";
   const KEY = "pmptrainer.state.v1";
@@ -35,8 +35,11 @@
     state: fresh(),
     _saveTimer: null,
     _pushTimer: null,
+    _remotePromise: null,
+    _unloadBound: false,
     remote: {
       enabled: false,
+      ready: false,
       commit: null,
       branch: null,
       version: null,
@@ -100,10 +103,13 @@
     /* ---------- local server: disk backup + updater ---------- */
     initRemote: function () {
       const self = this;
+      if (this._remotePromise) return this._remotePromise;
       if (typeof location === "undefined" || location.protocol === "file:") {
-        return Promise.resolve({ available: false, restored: false });
+        this.remote.ready = true;
+        this._remotePromise = Promise.resolve({ available: false, restored: false });
+        return this._remotePromise;
       }
-      return fetch("api/ping", { cache: "no-store" })
+      const pending = fetch("api/ping", { cache: "no-store" })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (info) {
           if (!info || !info.ok) return { available: false, restored: false };
@@ -111,6 +117,13 @@
           self.remote.commit = info.commit || null;
           self.remote.branch = info.branch || null;
           self.remote.version = info.version || null;
+          if (!self._unloadBound) {
+            self._unloadBound = true;
+            window.addEventListener("pagehide", function () { self.flushProgress(); });
+            document.addEventListener("visibilitychange", function () {
+              if (document.visibilityState === "hidden") self.flushProgress();
+            });
+          }
           return fetch("api/progress", { cache: "no-store" })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (saved) {
@@ -136,23 +149,48 @@
           self.remote.enabled = false;
           return { available: false, restored: false };
         });
+      this._remotePromise = pending.then(function (res) {
+        self.remote.ready = true;
+        return res;
+      });
+      return this._remotePromise;
     },
 
     pushProgressSoon: function () {
       clearTimeout(this._pushTimer);
       const self = this;
-      this._pushTimer = setTimeout(function () { self.pushProgressNow(); }, 900);
+      this._pushTimer = setTimeout(function () { self._pushTimer = null; self.pushProgressNow(); }, 900);
     },
 
-    pushProgressNow: function () {
+    flushProgress: function () {
+      const hadPending = !!(this._saveTimer || this._pushTimer);
+      if (this._saveTimer) {
+        clearTimeout(this._saveTimer);
+        this._saveTimer = null;
+        this.saveLocalOnly();
+      }
+      if (!hadPending) return;
+      if (this._pushTimer) {
+        clearTimeout(this._pushTimer);
+        this._pushTimer = null;
+      }
+      this.pushProgressNow(true);
+    },
+
+    pushProgressNow: function (keepalive) {
       const self = this;
       if (!this.remote.enabled) return Promise.resolve(false);
       const payload = JSON.stringify({ app: "PMP Trainer", version: this.state.version, state: this.state });
-      return fetch("api/progress", {
+      const opts = {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-PMP-Trainer": "1" },
         body: payload
-      })
+      };
+      // Browsers cap keepalive bodies at 64 KB; only use it for typical-sized progress.
+      if (keepalive && typeof Blob !== "undefined") {
+        try { if (new Blob([payload]).size < 60000) opts.keepalive = true; } catch (e) { /* keepalive is optional */ }
+      }
+      return fetch("api/progress", opts)
         .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)); })
         .then(function (res) {
           if (res && res.savedAt) self.remote.savedAt = res.savedAt;
@@ -195,7 +233,7 @@
 
     saveSoon: function () {
       clearTimeout(this._saveTimer);
-      this._saveTimer = setTimeout(() => this.save(), 250);
+      this._saveTimer = setTimeout(() => { this._saveTimer = null; this.save(); }, 250);
     },
 
     reset: function () {
